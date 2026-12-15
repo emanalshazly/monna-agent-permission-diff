@@ -4,10 +4,13 @@ import {compare,shouldFail} from './diff.mjs';
 const shaPattern=/^[a-f0-9]{40}$/;
 const supported=path=>/(^|\/)\.claude\/settings(?:\.local)?\.json$/.test(path)?'claude-settings':/(^|\/)(\.mcp\.json|\.cursor\/mcp\.json)$/.test(path)?'mcp':null;
 const unsupported=path=>/(^|\/)(\.codex\/config\.toml|\.vscode\/mcp\.json|\.claude\/settings(?:\.local)?\.jsonc)$/.test(path);
-function git(cwd,args,maxBuffer=4000000){
+function gitBytes(cwd,args,maxBuffer=4000000){
  const r=spawnSync('git',['--no-pager','--literal-pathspecs',...args],{cwd,encoding:null,timeout:20000,maxBuffer,env:{...process.env,GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0'}});
  if(r.status!==0||r.error)throw Error('Git objects unavailable or repository limit exceeded. Fetch full PR history and retry.');
- return new TextDecoder('utf-8',{fatal:true}).decode(r.stdout);
+ return r.stdout;
+}
+function git(cwd,args,maxBuffer=4000000){
+ return new TextDecoder('utf-8',{fatal:true}).decode(gitBytes(cwd,args,maxBuffer));
 }
 function blob(cwd,revision,path){
  const entry=git(cwd,['ls-tree','-z',revision,'--',path]).split('\0').filter(Boolean);
@@ -18,6 +21,57 @@ function blob(cwd,revision,path){
  const size=Number(git(cwd,['cat-file','-s',match[2]]).trim());
  if(!Number.isSafeInteger(size)||size>2000000)throw Error('Configuration exceeds the file limit.');
  return git(cwd,['cat-file','blob',match[2]],2000001);
+}
+const configDirLink=path=>/(^|\/)(\.claude|\.cursor|\.codex|\.vscode)$/.test(path);
+function resolveLink(linkPath,target){
+ if(!target||target.startsWith('/'))return null;
+ const parts=linkPath.split('/').slice(0,-1);
+ for(const part of target.split('/')){
+  if(!part||part==='.')continue;
+  if(part==='..'){if(!parts.length)return null;parts.pop();}
+  else parts.push(part);
+ }
+ return parts.join('/');
+}
+// A recognized configuration may be a symlink (or live under a symlinked
+// directory) whose target has an unrecognized name. Changing only that
+// target must not produce a clean gate: the link itself is unchanged, so
+// it never appears in the changed-path list above.
+function symlinkConfigChanges(cwd,head,changed,known){
+ if(!changed.length)return [];
+ const changedSet=new Set(changed),seen=new Set(known),entries=[];
+ const tree=gitBytes(cwd,['ls-tree','-r','-z',head],16000000).toString('latin1');
+ for(const entry of tree.split('\0')){
+  const match=/^120000 blob ([a-f0-9]{40})\t([\s\S]*)$/.exec(entry);
+  if(!match)continue;
+  const linkPath=Buffer.from(match[2],'latin1').toString('utf8');
+  const isConfig=Boolean(supported(linkPath)||unsupported(linkPath));
+  if(!isConfig&&!configDirLink(linkPath))continue;
+  const candidates=[];
+  let targetText=null;
+  const size=Number(git(cwd,['cat-file','-s',match[1]]).trim());
+  if(Number.isSafeInteger(size)&&size<=4096){
+   try{targetText=git(cwd,['cat-file','blob',match[1]],4097);}catch{targetText=null;}
+  }
+  if(targetText===null)candidates.push(linkPath);
+  else{
+   const target=resolveLink(linkPath,targetText);
+   if(target!==null){
+    if(changedSet.has(target))candidates.push(linkPath);
+    for(const path of changed){
+     if(!path.startsWith(target+'/'))continue;
+     const reconstructed=linkPath+path.slice(target.length);
+     if(supported(reconstructed)||unsupported(reconstructed))candidates.push(reconstructed);
+    }
+   }
+  }
+  for(const path of candidates){
+   if(seen.has(path))continue;
+   seen.add(path);
+   entries.push({path,status:'error',reason:'Configuration is reached through a symbolic link that this reviewer does not follow, and the link target changed in this PR or could not be resolved. Review the linked configuration manually; no clean result is claimed.'});
+  }
+ }
+ return entries;
 }
 export function reviewPR({cwd,base,head,repository,threshold='medium'}){
  if(!shaPattern.test(base)||!shaPattern.test(head)||!/^[-\w.]+\/[-\w.]+$/.test(repository))throw Error('Invalid commit or repository identity.');
@@ -37,6 +91,7 @@ export function reviewPR({cwd,base,head,repository,threshold='medium'}){
    return {path,status:'compared',beforePresent:before!==null,afterPresent:after!==null,report:compare(before??empty,after??empty,{format})};
   }catch{return {path,status:'error',reason:'Configuration could not be compared: invalid JSON, unsupported Git entry, unavailable object or input limit. Review manually; no clean result is claimed.'};}
  });
+ files.push(...symlinkConfigChanges(cwd,head,changed,paths));
  const incomplete=files.some(f=>f.status!=='compared');
  const fail=files.some(f=>f.report&&shouldFail(f.report,threshold));
  const findings=files.reduce((n,f)=>n+(f.report?.findings.length??0),0);
