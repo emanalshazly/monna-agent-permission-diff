@@ -4,7 +4,7 @@ This Action discovers supported configuration files changed by a PR, loads their
 
 ## Supported paths
 
-At repository root or nested project roots: `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`, `.cursor/mcp.json`.
+At repository root or nested project roots: `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`, `.cursor/mcp.json`. Path matching is case-insensitive, because case-insensitive filesystems (default Windows and macOS setups) resolve a case-variant path such as `.Claude/Settings.json` to the supported name when the client opens it; reviewing the variant is the fail-closed choice on case-sensitive filesystems too.
 
 Recognized but not parsed: `.codex/config.toml`, `.vscode/mcp.json`, and Claude `settings.jsonc` variants. A change to one of these produces **incomplete** and exit 2, requiring manual review. Other filenames are outside discovery scope; absence of a supported file never means the repository is safe.
 
