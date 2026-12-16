@@ -16,7 +16,7 @@ Copy [the complete pinned workflow](../.github/workflows/permission-review.yml) 
 
 Use a `pull_request` workflow, `contents: read`, full-history checkout (`fetch-depth: 0`) and Node 22+. Invoke the `pr-review` action from a reviewed immutable commit, not from the proposed checkout. Never use `pull_request_target` with untrusted code. The runner rejects that event.
 
-The event's base/head SHAs are read automatically. A single merge base must be available; shallow or ambiguous history fails visibly. There is no fallback to comparing the wrong branch tip. Missing objects, invalid UTF-8/JSON, symlinks, oversized files and more than 100 recognized changed configs cannot produce a clean gate.
+The event's base/head SHAs are read automatically. A single merge base must be available; shallow or ambiguous history fails visibly. There is no fallback to comparing the wrong branch tip. Missing objects, invalid UTF-8/JSON, symlinks, oversized files and more than 100 recognized changed configs cannot produce a clean gate. That includes adding, removing or retargeting a configuration directory symlink (`.claude`, `.cursor`, `.codex`, `.vscode`), whose linked settings take effect without any recognized file changing.
 
 Exit codes: 0 below configured threshold or no recognized changes; 1 findings at threshold; 2 incomplete. Default threshold is medium so unknown-field changes require review. Tightening findings are normally informational. Make the job a required check through repository settings if enforcement is desired; this installation does not alter settings automatically.
 

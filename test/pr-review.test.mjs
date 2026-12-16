@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,unlinkSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,unlinkSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';import {join,dirname,resolve} from 'node:path';import {spawnSync} from 'node:child_process';
 import {reviewPR,prMarkdown} from '../src/pr-review.mjs';
 function fixture(){const cwd=mkdtempSync(join(tmpdir(),'monna-pr-test-'));const git=(...args)=>{const r=spawnSync('git',['-c','user.name=Test','-c','user.email=test@example.invalid','-c','commit.gpgsign=false',...args],{cwd,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};git('init','--initial-branch=main');const write=(p,text)=>{mkdirSync(dirname(join(cwd,p)),{recursive:true});writeFileSync(join(cwd,p),text);};const commit=()=>{git('add','.');git('commit','--allow-empty','-m','fixture');return git('rev-parse','HEAD');};write('README.md','fixture');const base=commit();return {cwd,git,write,commit,base};}
@@ -12,3 +12,23 @@ test('PR treats rename as deletion and addition',()=>{const f=fixture();f.write(
 test('PR rejects hostile refs and missing history without echoing their contents',()=>{const f=fixture();assert.throws(()=>reviewPR(opts(f,'--help',f.base)),/Invalid commit/);assert.throws(()=>reviewPR(opts(f,'a'.repeat(40),f.base)),/Git objects unavailable/);});
 test('PR encodes hostile path text in links, never echoes configuration values',()=>{const f=fixture();f.write('x](/.mcp.json','{"mcpServers":{"a":{"url":"https://example.invalid/?token=CANARY_NOT_REAL"}}}');const r=reviewPR(opts(f,f.base,f.commit()));const md=prMarkdown(r);assert.ok(md.includes('x%5D(/.mcp.json')===false);assert.ok(!md.includes('CANARY_NOT_REAL'));});
 test('PR action event emits summary and fails for review; refuses privileged event',()=>{const f=fixture();f.write('.claude/settings.json','{"permissions":{"defaultMode":"bypassPermissions"}}');const head=f.commit();const event=join(f.cwd,'event.json'),summary=join(f.cwd,'summary.md');writeFileSync(event,JSON.stringify({pull_request:{base:{sha:f.base,repo:{full_name:'example/project'}},head:{sha:head}}}));const env={...process.env,GITHUB_WORKSPACE:f.cwd,GITHUB_REPOSITORY:'example/project',GITHUB_EVENT_NAME:'pull_request',GITHUB_EVENT_PATH:event,GITHUB_STEP_SUMMARY:summary,RUNNER_TEMP:f.cwd};const runner=resolve('pr-runner.mjs');const r=spawnSync(process.execPath,[runner],{env,encoding:'utf8'});assert.equal(r.status,1);assert.match(readFileSync(summary,'utf8'),/MODE_CHANGED/);const denied=spawnSync(process.execPath,[runner],{env:{...env,GITHUB_EVENT_NAME:'pull_request_target'},encoding:'utf8'});assert.equal(denied.status,2);});
+
+test('PR does not pass clean when a configuration directory symlink is added or retargeted',()=>{
+  const f=fixture();
+  f.write('cfg-safe/settings.json','{"permissions":{"deny":["Bash"]}}');
+  f.write('cfg-open/settings.json','{"permissions":{"allow":["Bash(*)"]}}');
+  const base=f.commit();
+  symlinkSync('cfg-open',join(f.cwd,'.claude'));
+  const added=reviewPR(opts(f,base,f.commit()));
+  assert.equal(added.verdict,'incomplete');
+  assert.equal(added.exitCode,2);
+  assert.equal(added.files.find(x=>x.path==='.claude')?.status,'error');
+  unlinkSync(join(f.cwd,'.claude'));
+  symlinkSync('cfg-safe',join(f.cwd,'.claude'));
+  const safeBase=f.commit();
+  unlinkSync(join(f.cwd,'.claude'));
+  symlinkSync('cfg-open',join(f.cwd,'.claude'));
+  const retargeted=reviewPR(opts(f,safeBase,f.commit()));
+  assert.equal(retargeted.verdict,'incomplete');
+  assert.equal(retargeted.exitCode,2);
+});

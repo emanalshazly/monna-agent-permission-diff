@@ -4,6 +4,7 @@ import {compare,shouldFail} from './diff.mjs';
 const shaPattern=/^[a-f0-9]{40}$/;
 const supported=path=>/(^|\/)\.claude\/settings(?:\.local)?\.json$/.test(path)?'claude-settings':/(^|\/)(\.mcp\.json|\.cursor\/mcp\.json)$/.test(path)?'mcp':null;
 const unsupported=path=>/(^|\/)(\.codex\/config\.toml|\.vscode\/mcp\.json|\.claude\/settings(?:\.local)?\.jsonc)$/.test(path);
+const configDir=path=>/(^|\/)(\.claude|\.cursor|\.codex|\.vscode)$/.test(path);
 function git(cwd,args,maxBuffer=4000000){
  const r=spawnSync('git',['--no-pager','--literal-pathspecs',...args],{cwd,encoding:null,timeout:20000,maxBuffer,env:{...process.env,GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0'}});
  if(r.status!==0||r.error)throw Error('Git objects unavailable or repository limit exceeded. Fetch full PR history and retry.');
@@ -26,9 +27,19 @@ export function reviewPR({cwd,base,head,repository,threshold='medium'}){
  if(bases.length!==1||!shaPattern.test(bases[0]))throw Error('PR does not have one unambiguous merge base.');
  const mergeBase=bases[0];
  const changed=git(cwd,['diff','--no-ext-diff','--no-textconv','--no-renames','--name-only','-z',mergeBase,head,'--']).split('\0').filter(Boolean);
- const paths=changed.filter(p=>supported(p)||unsupported(p));
+ const paths=changed.filter(p=>supported(p)||unsupported(p)||configDir(p));
  if(paths.length>100)throw Error('More than 100 configuration files changed; split the review.');
  const files=paths.map(path=>{
+  if(configDir(path)){
+   // A configuration directory itself only appears in the changed list when it
+   // is added, removed or retargeted as a symlink (a real directory's files
+   // appear individually). The linked settings take effect without any
+   // recognized file changing, so this must not produce a clean gate.
+   const mode=rev=>{const e=git(cwd,['ls-tree','-z',rev,'--',path]).split('\0').filter(Boolean);return e.length===1?e[0].split(' ')[0]:null;};
+   const beforeMode=mode(mergeBase),afterMode=mode(head);
+   if(beforeMode!=='120000'&&afterMode!=='120000')return null;
+   return {path,status:'error',beforePresent:beforeMode!==null,afterPresent:afterMode!==null,reason:'Configuration directory is a symbolic link that was added, removed or retargeted in this PR. Review the linked configuration manually; no clean result is claimed.'};
+  }
   const format=supported(path);
   if(!format)return {path,status:'unsupported',reason:'Recognized configuration format is not supported. Review this file manually.'};
   try{
@@ -36,7 +47,7 @@ export function reviewPR({cwd,base,head,repository,threshold='medium'}){
    const empty=format==='mcp'?' {"mcpServers":{}} ':'{}';
    return {path,status:'compared',beforePresent:before!==null,afterPresent:after!==null,report:compare(before??empty,after??empty,{format})};
   }catch{return {path,status:'error',reason:'Configuration could not be compared: invalid JSON, unsupported Git entry, unavailable object or input limit. Review manually; no clean result is claimed.'};}
- });
+ }).filter(Boolean);
  const incomplete=files.some(f=>f.status!=='compared');
  const fail=files.some(f=>f.report&&shouldFail(f.report,threshold));
  const findings=files.reduce((n,f)=>n+(f.report?.findings.length??0),0);
