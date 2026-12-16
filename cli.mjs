@@ -8,7 +8,7 @@ async function read(path){
 }
 try{
   const args=process.argv.slice(2);
-  if(args.includes('--help')){console.log('Usage: node cli.mjs BEFORE AFTER [--type auto|claude-settings|mcp] [--format json|markdown|sarif] [--fail-on none|info|medium|high|critical] [--task TASK_POLICY_JSON]\nExit: 0 below threshold; 1 review threshold reached; 2 invalid input. No network or server execution.');}
+  if(args.includes('--help')){console.log('Usage: node cli.mjs BEFORE AFTER [--type auto|claude-settings|cursor-cli|mcp] [--format json|markdown|sarif] [--fail-on none|info|medium|high|critical] [--task TASK_POLICY_JSON]\nExit: 0 below threshold; 1 review threshold reached; 2 invalid input. No network or server execution.');}
   else{
     if(args.length<2)throw new ConfigError('Two input files are required. Use --help or npm run demo.');
     const [a,b,...rest]=args;const options={type:'auto',format:'json','fail-on':'high',task:undefined};const seen=new Set();

@@ -50,6 +50,7 @@ The optional policy contains a nonblank `goal` and an optional `rules` array. Gi
 | Format | Explicitly modeled fields |
 |---|---|
 | Claude settings | `permissions.allow`, `.deny`, `.ask`, `.additionalDirectories`, `.defaultMode` |
+| Cursor CLI | `permissions.allow`, `.deny` |
 | MCP JSON | `mcpServers`; each server's `command`, ordered `args`, `url`, `type`, `env`, `headers`, `disabled` |
 
 Client-specific extensions are not automatically understood. MCP JSON is a client configuration convention, not a complete authorization model defined by MCP itself. A server addition does not prove new runtime access. `disabled` semantics depend on the client. Unknown fields produce partial coverage; changed unknown fields produce review findings. Known cosmetic fields are not silently discarded in this initial release.
