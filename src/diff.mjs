@@ -8,7 +8,7 @@ const esc=k=>k.replaceAll('~','~0').replaceAll('/','~1');
 function validate(c,format){
   const obj=(v)=>{if(!object(v))throw new ConfigError('Expected an object in a supported configuration field.');};
   const arr=(v)=>{if(!Array.isArray(v)||v.some(s=>typeof s!=='string'))throw new ConfigError('Expected a string array in a supported configuration field.');};
-  if(format==='claude-settings'&&c.permissions!==undefined){obj(c.permissions);for(const k of ['allow','ask','deny','additionalDirectories'])if(c.permissions[k]!==undefined)arr(c.permissions[k]);if(c.permissions.defaultMode!==undefined&&typeof c.permissions.defaultMode!=='string')throw new ConfigError('Permission mode must be a string.');}
+  if((format==='claude-settings'||format==='cursor-cli')&&c.permissions!==undefined){obj(c.permissions);for(const k of (format==='cursor-cli'?['allow','deny']:['allow','ask','deny','additionalDirectories']))if(c.permissions[k]!==undefined)arr(c.permissions[k]);if(format==='claude-settings'&&c.permissions.defaultMode!==undefined&&typeof c.permissions.defaultMode!=='string')throw new ConfigError('Permission mode must be a string.');}
   if(format==='mcp'){
     if(c.mcpServers===undefined)throw new ConfigError('MCP format requires mcpServers, including for an empty baseline.');obj(c.mcpServers);
     for(const s of Object.values(c.mcpServers)){
@@ -28,7 +28,7 @@ export function compare(beforeText,afterText,{format='auto',task}={}){
     if(!mcp&&!claude)throw new ConfigError('Cannot detect format; select claude-settings or mcp explicitly.');
     format=mcp?'mcp':'claude-settings';
   }
-  if(!['mcp','claude-settings'].includes(format))throw new ConfigError('Unsupported format.');
+  if(!['mcp','claude-settings','cursor-cli'].includes(format))throw new ConfigError('Unsupported format.');
   validate(before.data,format);validate(after.data,format);
   const findings=[];const coverage=[];
   const location=(doc,p)=>{while(!doc.locations.has(p)&&p)p=p.slice(0,p.lastIndexOf('/'));return doc.locations.get(p);};
@@ -48,15 +48,17 @@ export function compare(beforeText,afterText,{format='auto',task}={}){
     for(const v of [...y].sort())if(!x.has(v))add(addCode,addSeverity,'An entry was added. Review the cited source; values are omitted from reports.',p,p+'/'+b.indexOf(v),'potential_expansion',v);
     for(const v of [...x].sort())if(!y.has(v))add(removeCode,removeSeverity,'An entry was removed. Review the cited source; values are omitted from reports.',p+'/'+a.indexOf(v),p,'potential_reduction',v);
   }
-  if(format==='claude-settings'){
+  if(format==='claude-settings'||format==='cursor-cli'){
     const a=before.data.permissions??{},b=after.data.permissions??{};
     sets(a.allow,b.allow,'/permissions/allow','ALLOW_ADDED','ALLOW_REMOVED');
     sets(a.deny,b.deny,'/permissions/deny','DENY_ADDED','DENY_REMOVED','info','high');
+    if(format==='claude-settings'){
     sets(a.ask,b.ask,'/permissions/ask','ASK_ADDED','ASK_REMOVED','info','high');
     sets(a.additionalDirectories,b.additionalDirectories,'/permissions/additionalDirectories','DIRECTORY_ADDED','DIRECTORY_REMOVED');
+    if(format==='claude-settings'&&!equal(a.defaultMode,b.defaultMode))add('MODE_CHANGED',b.defaultMode==='bypassPermissions'?'critical':'high','Default permission mode changed. Effective behavior also depends on managed settings and runtime flags.','/permissions/defaultMode');
+    }
     for(const f of findings)if(['DENY_ADDED','ASK_ADDED'].includes(f.code))f.direction='potential_reduction';else if(['DENY_REMOVED','ASK_REMOVED'].includes(f.code))f.direction='potential_expansion';
-    if(!equal(a.defaultMode,b.defaultMode))add('MODE_CHANGED',b.defaultMode==='bypassPermissions'?'critical':'high','Default permission mode changed. Effective behavior also depends on managed settings and runtime flags.','/permissions/defaultMode');
-    unknown(a,b,['allow','deny','ask','additionalDirectories','defaultMode'],'/permissions');
+    unknown(a,b,format==='cursor-cli'?['allow','deny']:['allow','deny','ask','additionalDirectories','defaultMode'],'/permissions');
     unknown(before.data,after.data,['permissions']);
   }else{
     const a=before.data.mcpServers,b=after.data.mcpServers;

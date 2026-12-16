@@ -4,7 +4,7 @@ This Action discovers supported configuration files changed by a PR, loads their
 
 ## Supported paths
 
-At repository root or nested project roots: `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`, `.cursor/mcp.json`.
+At repository root or nested project roots: `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`, `.cursor/mcp.json`, and Cursor CLI project permissions `.cursor/cli.json` (its `permissions.allow`/`permissions.deny` entries are modeled; other fields are reported as unmodeled changes).
 
 Recognized but not parsed: `.codex/config.toml`, `.vscode/mcp.json`, and Claude `settings.jsonc` variants. A change to one of these produces **incomplete** and exit 2, requiring manual review. Other filenames are outside discovery scope; absence of a supported file never means the repository is safe.
 
