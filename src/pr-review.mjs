@@ -2,7 +2,7 @@ import {spawnSync} from 'node:child_process';
 import {compare,shouldFail} from './diff.mjs';
 
 const shaPattern=/^[a-f0-9]{40}$/;
-const supported=path=>/(^|\/)\.claude\/settings(?:\.local)?\.json$/.test(path)?'claude-settings':/(^|\/)(\.mcp\.json|\.cursor\/mcp\.json)$/.test(path)?'mcp':null;
+const supported=path=>/(^|\/)\.claude\/settings(?:\.local)?\.json$/.test(path)?'claude-settings':/(^|\/)(\.mcp\.json|\.cursor\/mcp\.json|\.gemini\/settings\.json)$/.test(path)?'mcp':null;
 const unsupported=path=>/(^|\/)(\.codex\/config\.toml|\.vscode\/mcp\.json|\.claude\/settings(?:\.local)?\.jsonc)$/.test(path);
 function git(cwd,args,maxBuffer=4000000){
  const r=spawnSync('git',['--no-pager','--literal-pathspecs',...args],{cwd,encoding:null,timeout:20000,maxBuffer,env:{...process.env,GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0'}});
