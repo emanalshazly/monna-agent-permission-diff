@@ -84,3 +84,15 @@ test('SARIF uses synthetic artifact names and precise evidence coordinates',()=>
 test('seeded irrelevant key reorder property holds over 100 cases',()=>{
   for(let i=0;i<100;i++){const a={mcpServers:{x:{env:{A:String(i),B:'b'},args:['--scope',String(i)]}}};const b={mcpServers:{x:{args:['--scope',String(i)],env:{B:'b',A:String(i)}}}};assert.equal(c(a,b,'mcp').findings.length,0);}
 });
+test('disabling an MCP server is tightening below the default threshold, enabling is not',()=>{
+  const off=c({mcpServers:{x:{command:'a'}}},{mcpServers:{x:{command:'a',disabled:true}}},'mcp');
+  assert.deepEqual(off.findings.map(f=>[f.code,f.severity,f.direction]),[['ENABLEMENT_CHANGED','info','potential_reduction']]);
+  assert.equal(shouldFail(off),false);
+  const on=c({mcpServers:{x:{command:'a',disabled:true}}},{mcpServers:{x:{command:'a'}}},'mcp');
+  assert.deepEqual(on.findings.map(f=>[f.code,f.severity,f.direction]),[['ENABLEMENT_CHANGED','high','potential_expansion']]);
+  assert.equal(shouldFail(on),true);
+});
+test('spelling out the default enabled state is not an enablement change',()=>{
+  assert.equal(c({mcpServers:{x:{command:'a'}}},{mcpServers:{x:{command:'a',disabled:false}}},'mcp').findings.length,0);
+  assert.equal(c({mcpServers:{x:{command:'a',disabled:false}}},{mcpServers:{x:{command:'a'}}},'mcp').findings.length,0);
+});

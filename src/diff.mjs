@@ -70,9 +70,12 @@ export function compare(beforeText,afterText,{format='auto',task}={}){
         ['url','ENDPOINT_CHANGED','high','The remote endpoint changed. Endpoint trust and authorization need review; URL values are withheld.'],
         ['type','TRANSPORT_CHANGED','medium','The declared transport changed.'],
         ['env','ENVIRONMENT_CHANGED','medium','Environment configuration changed; all values are withheld, including credentials.'],
-        ['headers','HEADERS_CHANGED','medium','HTTP header configuration changed; all values are withheld.'],
-        ['disabled','ENABLEMENT_CHANGED','high','Server enablement configuration changed; actual support depends on the client.']
+        ['headers','HEADERS_CHANGED','medium','HTTP header configuration changed; all values are withheld.']
       ])if(!equal(x[k],y[k]))add(code,sev,msg,p+'/'+k);
+      // Absent and false both mean enabled, so only a real flip is a change;
+      // disabling tightens access and stays below the default threshold,
+      // like a deny/ask addition, while enabling is a potential expansion.
+      if((x.disabled===true)!==(y.disabled===true))add('ENABLEMENT_CHANGED',y.disabled===true?'info':'high','Server enablement configuration changed; actual support depends on the client.',p+'/disabled',p+'/disabled',y.disabled===true?'potential_reduction':'potential_expansion');
       unknown(x,y,['command','args','url','type','env','headers','disabled'],p);
     }
     unknown(before.data,after.data,['mcpServers']);
